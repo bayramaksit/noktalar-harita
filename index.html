@@ -738,6 +738,15 @@ textarea{resize:vertical}
 .lbl{position:absolute;left:26px;top:4px;background:var(--paper2);border:1px solid var(--rule);border-radius:3px;padding:1px 6px;font-size:12px;font-weight:600;white-space:nowrap;color:var(--ink)}
 .me{width:16px;height:16px;border-radius:50%;background:var(--ochre);border:3px solid var(--paper2);box-shadow:0 0 0 6px rgba(181,130,44,.25)}
 .picking .leaflet-container{cursor:crosshair}
+.fab.txt{width:auto;padding:0 12px;font-size:14px;font-weight:600;letter-spacing:.01em}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1.5px solid var(--paper2);box-shadow:0 0 0 1px var(--rule);flex:none;vertical-align:middle}
+.frow{display:flex;align-items:center;gap:10px;padding:13px 2px;border-bottom:1px solid var(--rule);font-size:16px;cursor:pointer;margin:0;letter-spacing:normal;text-transform:none;color:var(--ink)}
+.frow input{width:22px;height:22px;margin:0;accent-color:var(--green);flex:none}
+.fname{flex:1}
+.fcount{color:var(--muted);font-size:13px;font-family:ui-monospace,Menlo,monospace}
+.typebar{height:4px;border-radius:2px;margin-top:8px;background:var(--rule)}
+.frow .dot{margin-right:0}
+.item b .dot{margin-right:8px}
 .reminder{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 70px);z-index:550;background:var(--paper2);border:1px solid var(--rule);border-left:4px solid var(--ochre);border-radius:4px;padding:10px 12px;display:none;box-shadow:0 2px 10px rgba(40,36,20,.15)}
 .reminder p{margin:0 0 8px;font-size:14px;line-height:1.35}
 .reminder .row2{display:flex;gap:8px}
@@ -750,6 +759,7 @@ textarea{resize:vertical}
 
 <div class="top">
   <div class="title" id="title"><b>Noktalar</b><span>harita</span></div>
+  <button class="fab txt" id="btnFilter" aria-label="Nokta türü filtresi">Filtre</button>
   <button class="fab" id="btnLayer" aria-label="Katman değiştir">🛰</button>
   <button class="fab" id="btnLocate" aria-label="Konumum">◎</button>
 </div>
@@ -790,6 +800,17 @@ textarea{resize:vertical}
   const TYPES = ['Büyükelçilikler','Elçievleri','Yabancı Temsilcilikler','Siyasi Parti Binaları','Bakanlıklar','Kamu Binaları','Lojmanlar','ÖKK İkametleri'];
   const CALISMA = ['7/24','Mesai'];
   const OZELLIK = ['Zırhlı','Betonarme','PVC','Prefabrik','Binaiçi'];
+  const TYPE_COLORS = {
+    'Büyükelçilikler': '#2e4d36',
+    'Elçievleri': '#a0522d',
+    'Yabancı Temsilcilikler': '#2a5fa8',
+    'Siyasi Parti Binaları': '#b5822c',
+    'Bakanlıklar': '#6b2d5c',
+    'Kamu Binaları': '#2f7d7f',
+    'Lojmanlar': '#7d7a2a',
+    'ÖKK İkametleri': '#4a4a48'
+  };
+  const colorOf = tur => TYPE_COLORS[tur] || '#8b8a7c';
   const isOn = v => v === true || v === 'Var';
   const yn = v => isOn(v) ? 'Var' : (v === false || v === 'Yok' ? 'Yok' : '—');
   const selOpts = (list, sel) => '<option value="">Seçin</option>' + list.map(x => `<option${sel === x ? ' selected' : ''}>${esc(x)}</option>`).join('');
@@ -848,12 +869,25 @@ textarea{resize:vertical}
   };
 
   const pinLayer = L.layerGroup().addTo(map);
+  let activeTypes = new Set(JSON.parse(localStorage.getItem('noktalar.filter') || 'null') || TYPES);
+  const isVisible = p => p.tur ? activeTypes.has(p.tur) : activeTypes.size === TYPES.length;
+  function updateFilterBtn(){
+    const all = activeTypes.size === TYPES.length;
+    const b = $('#btnFilter');
+    b.classList.toggle('on', !all);
+    b.textContent = all ? 'Filtre' : 'Filtre · ' + activeTypes.size;
+  }
+  function applyFilter(){
+    localStorage.setItem('noktalar.filter', JSON.stringify([...activeTypes]));
+    updateFilterBtn();
+    drawPins();
+  }
   function drawPins(){
     pinLayer.clearLayers();
-    data.points.forEach(p => {
+    data.points.filter(isVisible).forEach(p => {
       const icon = L.divIcon({
         className: '',
-        html: `<div class="pinwrap"><div class="pin"></div><div class="lbl">${esc(p.name)}</div></div>`,
+        html: `<div class="pinwrap"><div class="pin" style="background:${colorOf(p.tur)}"></div><div class="lbl">${esc(p.name)}</div></div>`,
         iconSize: [26, 26], iconAnchor: [13, 13]
       });
       L.marker([p.lat, p.lng], {icon, keyboard: false})
@@ -862,6 +896,33 @@ textarea{resize:vertical}
     });
     save();
   }
+
+  /* ---------- nokta türü filtresi ---------- */
+  function showFilter(){
+    const body = openSheet('Nokta türü filtresi', `
+      <div class="tools" style="margin-top:4px"><button class="btn ghost" id="f_all" type="button">Tümünü seç</button><button class="btn ghost" id="f_none" type="button">Tümünü kaldır</button></div>
+      <div style="margin-top:8px">
+        ${TYPES.map(t => `<label class="frow"><input type="checkbox" value="${esc(t)}"${activeTypes.has(t) ? ' checked' : ''}><span class="dot" style="background:${colorOf(t)}"></span><span class="fname">${esc(t)}</span><span class="fcount">${data.points.filter(p => p.tur === t).length}</span></label>`).join('')}
+      </div>
+      <p class="coord">Seçili türlerin noktaları haritada ve listede gösterilir.</p>`);
+    const boxes = [...body.querySelectorAll('input[type=checkbox]')];
+    boxes.forEach(cb => cb.onchange = () => {
+      if (cb.checked) activeTypes.add(cb.value); else activeTypes.delete(cb.value);
+      applyFilter();
+    });
+    body.querySelector('#f_all').onclick = () => {
+      TYPES.forEach(t => activeTypes.add(t));
+      boxes.forEach(c => c.checked = true);
+      applyFilter();
+    };
+    body.querySelector('#f_none').onclick = () => {
+      activeTypes.clear();
+      boxes.forEach(c => c.checked = false);
+      applyFilter();
+    };
+  }
+  $('#btnFilter').onclick = showFilter;
+  updateFilterBtn();
 
   /* ---------- konum ---------- */
   let me = null, meMarker = null;
@@ -927,6 +988,7 @@ textarea{resize:vertical}
       <input id="f_name" value="${esc(v.name)}" placeholder="Örn. Kapı 3" autocomplete="off">
       <label for="f_type">Nokta türü</label>
       <select id="f_type">${selOpts(TYPES, v.tur)}</select>
+      <div class="typebar" id="f_bar" style="background:${colorOf(v.tur)}"></div>
       <div class="grid2">
         <div><label for="f_ozellik">Özellik</label><select id="f_ozellik">${selOpts(OZELLIK, v.ozellik)}</select></div>
         <div><label for="f_telsiz">Telsiz kodu</label><input id="f_telsiz" class="code" maxlength="6" value="${esc(v.telsiz)}" autocapitalize="characters" autocomplete="off" spellcheck="false"></div>
@@ -951,6 +1013,7 @@ textarea{resize:vertical}
         <button class="btn ghost" id="f_cancel">Vazgeç</button>
       </div>`);
 
+    body.querySelector('#f_type').onchange = () => { body.querySelector('#f_bar').style.background = colorOf($('#f_type').value); };
     const listEl = body.querySelector('#olurList');
     // Ekrandaki olur satırlarını okur (satır eklerken veya silerken girilenleri korumak için)
     function readOlurs(){
@@ -1063,14 +1126,14 @@ textarea{resize:vertical}
   /* ---------- liste ---------- */
   function listHTML(q){
     const term = (q || '').toLowerCase().trim();
-    let pts = data.points.filter(p => ((p.name || '') + ' ' + (p.tur || '')).toLowerCase().includes(term));
+    let pts = data.points.filter(p => isVisible(p) && ((p.name || '') + ' ' + (p.tur || '')).toLowerCase().includes(term));
     if (me) pts.sort((a, b) => dist(me, a) - dist(me, b));
     else pts.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
     if (!data.points.length) return '<p class="empty">Henüz nokta yok. Haritaya dokunarak ya da “+ Nokta ekle” ile ekleyin.</p>';
-    if (!pts.length) return '<p class="empty">Aramayla eşleşen nokta yok.</p>';
+    if (!pts.length) return '<p class="empty">Seçili türlerde ya da aramayla eşleşen nokta yok.</p>';
     return pts.map(p => `
       <div class="item" data-id="${p.id}">
-        <div><b>${esc(p.name)}</b><small>${esc(p.tur) || 'Tür yok'} · ${olurSay(p)} olur</small></div>
+        <div><b><span class="dot" style="background:${colorOf(p.tur)}"></span>${esc(p.name)}</b><small>${esc(p.tur) || 'Tür yok'} · ${olurSay(p)} olur</small></div>
         ${me ? `<div class="dist">${fmt(dist(me, p))}</div>` : ''}
       </div>`).join('');
   }
