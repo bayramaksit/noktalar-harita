@@ -938,6 +938,10 @@ textarea{resize:vertical}
       <div class="sec-title">Olur</div>
       <div id="olurList"></div>
       <div class="tools"><button class="btn ghost" id="f_addOlur" type="button">+ Olur ekle</button></div>
+      <div class="sec-title">Çalışma şekli</div>
+      <div class="grid2 checks">
+        ${CALISMA.map(cs => `<label class="check"><input type="checkbox" class="f_cs" value="${cs}"${(v.calismaSekli || []).includes(cs) ? ' checked' : ''}><span>${cs}</span></label>`).join('')}
+      </div>
       <label for="f_note">Not</label>
       <textarea id="f_note" rows="3">${esc(v.note)}</textarea>
       <p class="coord">Konum ${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}</p>
@@ -948,29 +952,32 @@ textarea{resize:vertical}
       </div>`);
 
     const listEl = body.querySelector('#olurList');
-    // Ekrandaki olur satırlarını okur (yeni satır eklerken veya silerken girilenleri korumak için)
+    // Ekrandaki olur satırlarını okur (satır eklerken veya silerken girilenleri korumak için)
     function readOlurs(){
       return [...listEl.querySelectorAll('.olur')].map(el => ({
-        yil: el.querySelector('.f_yil').value,
-        calisma: [...el.querySelectorAll('input[type=checkbox]:checked')].map(c => c.value)
+        yil: el.querySelector('.f_yil').value.trim(),
+        sekil: el.querySelector('.f_sekil').value.trim()
       }));
     }
-    let olurs = (v.olurlar || []).map(o => ({yil: o.yil ?? '', calisma: [...(o.calisma || [])]}));
+    let olurs = (v.olurlar || []).map(o => ({
+      yil: o.yil ?? '',
+      sekil: o.sekil ?? (o.calisma || []).join(', ')
+    }));
     function drawOlurs(){
       listEl.innerHTML = olurs.length ? olurs.map((o, i) => `
         <div class="olur">
-          <div class="olur-head"><span>Olur ${i + 1}</span><button class="rm" type="button" data-rm="${i}" aria-label="Bu olurı sil">×</button></div>
-          <label>Yıl</label>
-          <input class="f_yil" type="number" inputmode="numeric" placeholder="Örn. 2026" value="${esc(o.yil)}">
-          <label>Çalışma şekli</label>
-          <div class="chk">${CALISMA.map(cs => `<label><input type="checkbox" value="${cs}"${o.calisma.includes(cs) ? ' checked' : ''}> ${cs}</label>`).join('')}</div>
+          <div class="olur-head"><span>Olur ${i + 1}</span><button class="rm" type="button" data-rm="${i}" aria-label="Bu olur kaydını sil">×</button></div>
+          <div class="grid2">
+            <div><label>Olur yılı</label><input class="f_yil" type="text" inputmode="numeric" maxlength="4" placeholder="2026" value="${esc(o.yil)}"></div>
+            <div><label>Olur şekli</label><input class="f_sekil" type="text" maxlength="10" value="${esc(o.sekil)}" autocomplete="off"></div>
+          </div>
         </div>`).join('') : '<p class="coord">Henüz olur eklenmedi.</p>';
     }
     drawOlurs();
 
     body.querySelector('#f_addOlur').onclick = () => {
       olurs = readOlurs();
-      olurs.push({yil: '', calisma: []});
+      olurs.push({yil: '', sekil: ''});
       drawOlurs();
     };
     listEl.addEventListener('click', e => {
@@ -988,8 +995,9 @@ textarea{resize:vertical}
       if (!tur){ toast('Nokta türünü seçin.', 2200); return; }
       const telsiz = $('#f_telsiz').value.trim();
       if (telsiz && telsiz.length !== 6){ toast('Telsiz kodu 6 karakter olmalı.', 2600); return; }
-      const list = readOlurs().filter(o => o.yil || o.calisma.length);
-      if (list.some(o => !o.yil)){ toast('Her olur için yıl girin.', 2600); return; }
+      const list = readOlurs().filter(o => o.yil || o.sekil);
+      if (list.some(o => !/^\d{4}$/.test(o.yil))){ toast('Her olur için 4 haneli yıl girin.', 2600); return; }
+      const calismaSekli = [...document.querySelectorAll('.f_cs:checked')].map(x => x.value);
       const rec = {
         id: p ? p.id : uid(),
         name, tur,
@@ -997,7 +1005,8 @@ textarea{resize:vertical}
         wc: $('#f_wc').checked,
         ozelGuvenlik: $('#f_og').checked,
         telsiz,
-        olurlar: list.map(o => ({yil: Number(o.yil), calisma: o.calisma})),
+        olurlar: list.map(o => ({yil: Number(o.yil), sekil: o.sekil})),
+        calismaSekli,
         note: $('#f_note').value.trim(),
         lat: c.lat, lng: c.lng
       };
@@ -1022,8 +1031,9 @@ textarea{resize:vertical}
     const p = findPt(id);
     if (!p) return;
     const olurHTML = olurSay(p)
-      ? p.olurlar.map((o, i) => `<div class="kv"><span>Olur ${i + 1} · ${esc(o.yil)}</span><span>${esc((o.calisma || []).join(', ')) || '—'}</span></div>`).join('')
+      ? p.olurlar.map((o, i) => `<div class="kv"><span>Olur ${i + 1} · ${esc(o.yil)}</span><span>${esc(o.sekil ?? (o.calisma || []).join(', ')) || '—'}</span></div>`).join('')
       : '<p class="coord">Olur kaydı yok.</p>';
+    const cs = (p.calismaSekli || []).join(', ') || '—';
     const body = openSheet(p.name, `
       <div class="facts">
         <div class="fact"><small>Tür</small><b>${esc(p.tur) || '—'}</b></div>
@@ -1031,9 +1041,11 @@ textarea{resize:vertical}
         <div class="fact"><small>WC</small><b>${yn(p.wc)}</b></div>
         <div class="fact"><small>Özel güvenlik</small><b>${yn(p.ozelGuvenlik)}</b></div>
         <div class="fact"><small>Telsiz kodu</small><b class="mono">${esc(p.telsiz) || '—'}</b></div>
-        ${me ? `<div class="fact"><small>Uzaklık</small><b>${fmt(dist(me, p))}</b></div>` : '<div class="fact"><small>Olur</small><b>' + olurSay(p) + ' kayıt</b></div>'}
+        <div class="fact"><small>Çalışma şekli</small><b>${esc(cs)}</b></div>
+        ${me ? `<div class="fact"><small>Uzaklık</small><b>${fmt(dist(me, p))}</b></div>` : ''}
       </div>
-      <div style="margin-top:10px">${olurHTML}</div>
+      <div class="sec-title">Olurlar</div>
+      <div style="margin-top:4px">${olurHTML}</div>
       ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
       <div class="actions">
         <a class="btn" href="https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d">Yol tarifi · Apple Haritalar</a>
